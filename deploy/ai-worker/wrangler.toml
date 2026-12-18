@@ -1,0 +1,40 @@
+name = "mindclock-ai"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+
+[vars]
+FIREBASE_PROJECT = "onde-hoc-tap"
+ALLOWED_ORIGINS = "https://mindclock-study.web.app,https://mindclock-study.firebaseapp.com"
+DEEPSEEK_FALLBACK = "true"
+BANK_CLASSIFIER_PROVIDER = "deploy"
+BANK_DRAIN_KEY = ""
+GROQ_SOLVER_MODEL = "openai/gpt-oss-120b"
+GROQ_CLASSIFIER_MODEL = "openai/gpt-oss-20b"
+WORKERS_AI_CLASSIFIER_MODEL = "@cf/openai/gpt-oss-20b"
+WORKERS_AI_SOLVER_MODEL = "@cf/openai/gpt-oss-120b"
+WORKERS_AI_VISION_MODEL = "@cf/qwen/qwen3.8-27b"
+GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
+
+[ai]
+binding = "AI"
+
+[placement]
+region = "aws:us-east-1"
+
+[observability]
+enabled = true
+head_sampling_rate = 0.1
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 0.1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
+
+[[ratelimits]]
+name = "USER_AI_LIMIT"
+namespace_id = "1001"
+simple = { limit = 36, period = 60 }

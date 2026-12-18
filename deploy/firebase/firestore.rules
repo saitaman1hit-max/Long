@@ -1,0 +1,694 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function canReadQuiz(quiz) {
+      return quiz.published || quiz.profile_published || isUser(quiz.owner) || (signedIn() && quiz.get('bank_catalog', false) == true);
+    }
+
+    function quizDoc(quizId) {
+      return /databases/$(database)/documents/quizzes/$(quizId);
+    }
+
+    function communityQuiz(quizId) {
+      return get(quizDoc(quizId)).data.published == true;
+    }
+
+    function canUnpublishCommunityQuiz() {
+      return signedIn() && get(/databases/$(database)/documents/community-moderators/$(request.auth.uid)).data.unpublish == true;
+    }
+
+    function validComment(commentId) {
+      let comment = request.resource.data;
+      return signedIn() && commentId.matches('^[A-Za-z0-9]{20}$')
+        && comment.keys().hasOnly(['owner', 'author', 'body', 'created'])
+        && comment.owner == request.auth.uid && comment.author == get(profileDoc(request.auth.uid)).data
+        && comment.created == request.time && comment.body is string && comment.body.size() > 0
+        && comment.body.size() <= 1000 && comment.body.matches('(?s).*[^\\s].*');
+    }
+
+    function reactionChoices() {
+      return ['like', 'love', 'care', 'haha', 'wow', 'sad', 'angry'];
+    }
+
+    function countDelta(before, after, kind, previous, current) {
+      let count = after.get(kind, 0);
+      return count is int && count >= 0 && count == before.get(kind, 0)
+        + (current == kind ? 1 : 0) - (previous == kind ? 1 : 0);
+    }
+
+    function validReactionChange(target, vote) {
+      let previous = exists(vote) ? get(vote).data.choice : '';
+      let current = existsAfter(vote) ? getAfter(vote).data.choice : '';
+      let before = exists(target) ? get(target).data.get('reaction_counts', {}) : {};
+      let after = getAfter(target).data.get('reaction_counts', {});
+      return previous != current && (current == '' || current in reactionChoices())
+        && after is map && after.keys().hasOnly(reactionChoices())
+        && countDelta(before, after, 'like', previous, current)
+        && countDelta(before, after, 'love', previous, current)
+        && countDelta(before, after, 'care', previous, current) && countDelta(before, after, 'haha', previous, current)
+        && countDelta(before, after, 'wow', previous, current) && countDelta(before, after, 'sad', previous, current)
+        && countDelta(before, after, 'angry', previous, current);
+    }
+
+    function validVote() {
+      return request.resource.data.keys().hasOnly(['choice']) && request.resource.data.choice in reactionChoices();
+    }
+
+    function keyDoc(quizId) {
+      return /databases/$(database)/documents/quizzes/$(quizId)/keys/current;
+    }
+
+    function profileDoc(uid) {
+      return /databases/$(database)/documents/profiles/$(uid);
+    }
+
+    function validNotificationSource(n) {
+      let base = /databases/$(database)/documents/profiles/$(request.auth.uid);
+      let saved = /$(base)/saved/$(n.quiz);
+      let attempt = /$(base)/attempts/$(n.source_id);
+      let vote = /databases/$(database)/documents/quizzes/$(n.quiz)/reactions/current/votes/$(request.auth.uid);
+      let comment = n.parent == ''
+        ? /databases/$(database)/documents/quizzes/$(n.quiz)/comments/$(n.source_id)
+        : /databases/$(database)/documents/quizzes/$(n.quiz)/comments/$(n.parent)/replies/$(n.source_id);
+      return (n.kind == 'save' && n.source_id == n.quiz && n.parent == ''
+          && !exists(saved) && getAfter(saved).data.savedAt == request.time)
+        || (n.kind == 'reaction' && n.source_id == n.quiz && n.parent == ''
+          && getAfter(vote).data.choice in reactionChoices()
+          && (!exists(vote) || get(vote).data.choice != getAfter(vote).data.choice))
+        || (n.kind == 'comment' && !exists(comment)
+          && getAfter(comment).data.owner == request.auth.uid && getAfter(comment).data.created == request.time)
+        || (n.kind == 'complete' && n.parent == '' && !exists(attempt)
+          && getAfter(attempt).data.quiz == n.quiz && getAfter(attempt).data.created == request.time);
+    }
+
+    function validNotification(uid, id) {
+      let n = request.resource.data;
+      let quiz = get(quizDoc(n.quiz)).data;
+      let event = /databases/$(database)/documents/profiles/$(request.auth.uid)/notification-events/$(n.kind + '_' + n.quiz + '_' + n.source_id);
+      return n.keys().hasOnly(['kind', 'quiz', 'title', 'actor', 'source_id', 'parent', 'created', 'read'])
+        && id.matches('^[A-Za-z0-9]{20}$') && n.kind in ['save', 'reaction', 'comment', 'complete']
+        && n.quiz is string && n.quiz.matches('^[A-Za-z0-9_-]{1,40}$')
+        && n.source_id is string && n.source_id.matches('^[A-Za-z0-9_-]{1,40}$')
+        && n.parent is string && (n.parent == '' || n.parent.matches('^[A-Za-z0-9]{20}$'))
+        && uid == quiz.owner && uid != request.auth.uid && canReadQuiz(quiz)
+        && n.title == quiz.title && n.created == request.time && n.read == false
+        && (n.kind == 'complete' ? n.actor == null : n.actor == get(profileDoc(request.auth.uid)).data)
+        && !exists(event) && getAfter(event).data.notification == id && validNotificationSource(n);
+    }
+
+    function firstScoreChoice(uid, quizId) {
+      return /databases/$(database)/documents/profiles/$(uid)/first-scores/$(quizId);
+    }
+
+    function firstScoreEntry(quizId, entryId) {
+      return /databases/$(database)/documents/quizzes/$(quizId)/first-scores/$(entryId);
+    }
+
+    function firstScoreOwner(quizId, entryId) {
+      return /databases/$(database)/documents/quizzes/$(quizId)/first-scores/$(entryId)/private/owner;
+    }
+
+    function gradingDoc(quizId, attemptId) {
+      return /databases/$(database)/documents/quizzes/$(quizId)/grading-submissions/$(attemptId);
+    }
+
+    function gradingOwner(quizId, attemptId) {
+      return /databases/$(database)/documents/quizzes/$(quizId)/grading-submissions/$(attemptId)/private/owner;
+    }
+
+    function validScoreName() {
+      return request.resource.data.display_name == null ||
+        request.resource.data.display_name == get(profileDoc(request.auth.uid)).data.display_name;
+    }
+
+    function validChapterBankRun(uid, runId, run) {
+      let scope = run.adaptive;
+      let exposure = /databases/$(database)/documents/profiles/$(uid)/practice-items/$(scope.bank_item_id);
+      let item = getAfter(exposure).data;
+      return scope.keys().hasOnly(['chapter_id', 'skill', 'reason', 'catalog', 'source', 'bank_item_id'])
+        && scope.catalog == true && scope.source == 'bank'
+        && run.question_ids.size() == 1
+        && !exists(exposure)
+        && item.run_id == runId && item.chapter_id == scope.chapter_id
+        && item.quiz == run.quiz && item.question_id == run.question_ids[0];
+    }
+
+    function validQuickRunSource(uid, runId, run) {
+      let scope = run.get('adaptive', null);
+      return scope is map && 'bank_item_id' in scope
+        ? validChapterBankRun(uid, runId, run)
+        : (exists(/databases/$(database)/documents/profiles/$(uid)/saved/$(run.quiz))
+          || (scope is map && scope.keys().hasOnly(['attempt_id', 'question_id', 'chapter_id', 'skill', 'reason', 'catalog', 'source'])
+            && scope.get('catalog', false) is bool && scope.get('source', '') in ['', 'bank', 'generated']
+            && scope.attempt_id is string
+            && exists(/databases/$(database)/documents/profiles/$(uid)/attempts/$(scope.attempt_id))));
+    }
+
+    function validPartPoints(points) {
+      return points == null || (points is map && points.keys().hasOnly(['mcq', 'true_false', 'short'])
+        && points.mcq is int && points.mcq >= 0
+        && points.true_false is int && points.true_false >= 0
+        && points.short is int && points.short >= 0
+        && points.mcq + points.true_false + points.short == 1000);
+    }
+
+    function validQuiz(quiz, quizId) {
+      return quiz.keys().hasOnly(['owner', 'author', 'title', 'created', 'questions', 'ready', 'thpt',
+          'subject', 'grade_level', 'topic', 'published', 'profile_published', 'source', 'code', 'last_question_id', 'part_points',
+          'answer_revision', 'regrade_pending', 'practice_only'])
+        && quiz.owner == request.auth.uid
+        && quiz.author == get(profileDoc(request.auth.uid)).data
+        && quiz.title is string && quiz.title.size() > 0 && quiz.title.size() <= 150
+        && quiz.created is timestamp
+        && quiz.subject is string && quiz.subject.size() <= 60
+        && quiz.grade_level in ['', '9', '10', '11', '12']
+        && quiz.topic is string && quiz.topic.size() <= 100
+        && quiz.get('source', 'manual') in ['manual', 'pdf', 'image']
+        && (quiz.get('code', null) == null || (quiz.code is string && quiz.code.matches('^[0-9]{2,8}$')))
+        && quiz.thpt is bool && quiz.questions is list && quiz.questions.size() <= 60
+        && validPartPoints(quiz.get('part_points', null))
+        && quiz.get('answer_revision', 0) is int && quiz.get('answer_revision', 0) >= 0
+        && quiz.get('regrade_pending', false) is bool
+        && quiz.get('practice_only', false) is bool
+        && (!quiz.get('practice_only', false) || (!quiz.published && !quiz.profile_published))
+        && quiz.get('last_question_id', 0) is int && quiz.get('last_question_id', 0) >= 0
+        && quiz.get('last_question_id', 0) <= 2147483647
+        && quiz.ready is int && quiz.ready >= 0 && quiz.ready <= quiz.questions.size()
+        && quiz.published is bool && quiz.profile_published is bool
+        && ((!quiz.published && !quiz.profile_published) ||
+            (quiz.questions.size() > 0 && quiz.ready == quiz.questions.size() &&
+             getAfter(keyDoc(quizId)).data.answers.size() == quiz.ready));
+    }
+
+    match /profiles/{uid} {
+      allow read: if true;
+      allow create, update: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['username', 'display_name'])
+        && request.resource.data.username.matches('^[a-z0-9_]{3,24}$')
+        && request.auth.token.email == request.resource.data.username + '@users.onde-hoc-tap.web.app'
+        && request.resource.data.display_name is string
+        && request.resource.data.display_name.size() > 0
+        && request.resource.data.display_name.size() <= 60;
+
+      match /study-streaks/{id} {
+        function studyDate(at) {
+          return (at + duration.value(7, 'h')).date();
+        }
+
+        function validStudyActivity() {
+          let streak = request.resource.data;
+          return id == 'current' && isUser(uid)
+            && streak.keys().hasOnly(['days', 'day'])
+            && streak.days is int && streak.days > 0
+            && streak.day == studyDate(request.time);
+        }
+
+        allow get: if id == 'current';
+        allow create: if validStudyActivity() && request.resource.data.days == 1;
+        allow update: if validStudyActivity()
+          && request.resource.data.day > resource.data.day
+          && request.resource.data.days ==
+            (request.resource.data.day - resource.data.day == duration.value(1, 'd') ? resource.data.days + 1 : 1);
+      }
+
+      match /study-schedule/{id} {
+        function validSlot() {
+          let session = request.resource.data;
+          return session.subject in ['Toán', 'Vật lý', 'Hóa học', 'Sinh học', 'Tiếng Anh', 'Lịch sử', 'Địa lí',
+            'Công nghệ', 'Kinh tế và pháp luật', 'Tin học']
+            && session.starts_at is timestamp
+            && session.starts_at > request.time
+            && session.starts_at < request.time + duration.value(49, 'h');
+        }
+
+        function validWarmup() {
+          let session = request.resource.data;
+          return session.answers is list && session.answers.size() == 3
+            && session.answers.hasOnly(['A', 'B', 'C', 'D']) && session.completed_at == request.time;
+        }
+
+        allow read, delete: if isUser(uid);
+        allow create: if isUser(uid) && id.matches('^[A-Za-z0-9]{20}$')
+          && request.resource.data.keys().hasOnly(['subject', 'starts_at']) && validSlot();
+        allow update: if isUser(uid)
+          && ((!('answers' in resource.data) && resource.data.starts_at > request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['subject', 'starts_at']) && validSlot())
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answers', 'completed_at']) && validWarmup()));
+      }
+
+      match /notification-events/{eventId} {
+        allow get: if isUser(uid);
+        allow create: if isUser(uid) && eventId.size() <= 100
+          && request.resource.data.keys().hasOnly(['notification'])
+          && request.resource.data.notification.matches('^[A-Za-z0-9]{20}$');
+      }
+
+      match /notifications/{id} {
+        allow read: if isUser(uid);
+        allow create: if signedIn() && validNotification(uid, id);
+        allow update: if isUser(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read == true;
+      }
+
+      match /practice-items/{itemId} {
+        allow read: if isUser(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['chapter_id', 'quiz', 'question_id', 'created', 'run_id'])
+          && request.resource.data.get('run_id', '').matches('^([A-Za-z0-9]{20})?$')
+          && request.resource.data.created == request.time
+          && get(/databases/$(database)/documents/question-bank-config/current).data.enabled == true
+          && get(/databases/$(database)/documents/question-banks/$(request.resource.data.chapter_id)/items/$(itemId)).data.active == true
+          && get(/databases/$(database)/documents/question-banks/$(request.resource.data.chapter_id)/items/$(itemId)).data.quiz_id == request.resource.data.quiz
+          && get(/databases/$(database)/documents/question-banks/$(request.resource.data.chapter_id)/items/$(itemId)).data.question_id == request.resource.data.question_id;
+      }
+
+      match /saved/{quizId} {
+        allow read, delete: if isUser(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['savedAt']) && request.resource.data.savedAt == request.time
+          && canReadQuiz(get(quizDoc(quizId)).data);
+      }
+
+      match /submitted/{quizId} {
+        allow read: if isUser(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['submittedAt']) && request.resource.data.submittedAt == request.time
+          && canReadQuiz(get(quizDoc(quizId)).data) && get(quizDoc(quizId)).data.ready > 0;
+      }
+
+      match /first-scores/{quizId} {
+        allow get: if isUser(uid);
+        allow create: if isUser(uid) && request.resource.data.keys().hasOnly(['entry_id'])
+          && request.resource.data.entry_id.matches('^[A-Za-z0-9]{20}$')
+          && !exists(firstScoreOwner(quizId, request.resource.data.entry_id))
+          && getAfter(firstScoreOwner(quizId, request.resource.data.entry_id)).data.uid == uid;
+      }
+
+      match /learning/{scopeId} {
+        allow read: if isUser(uid);
+        allow create, update: if isUser(uid) && scopeId.matches('^[a-f0-9]{64}$')
+          && request.resource.data.keys().hasOnly(['subject', 'topic', 'self_level', 'samples', 'updated',
+            'grade_level', 'chapter_id', 'chapter'])
+          && request.resource.data.subject in ['Toán', 'Vật lý', 'Hóa học', 'Sinh học', 'Tiếng Anh', 'Lịch sử', 'Địa lí',
+            'Công nghệ', 'Kinh tế và pháp luật', 'Tin học']
+          && request.resource.data.topic is string && request.resource.data.topic.size() <= 100
+          && request.resource.data.self_level in ['', 'foundation', 'standard', 'advanced']
+          && request.resource.data.get('grade_level', '') in ['', '9', '10', '11', '12']
+          && request.resource.data.get('chapter_id', '') is string && request.resource.data.get('chapter_id', '').size() <= 60
+          && request.resource.data.get('chapter', '') is string && request.resource.data.get('chapter', '').size() <= 150
+          && request.resource.data.samples is list && request.resource.data.samples.size() <= 20
+          && request.resource.data.updated == request.time;
+        allow create, update: if isUser(uid) && scopeId.matches('^[a-f0-9]{64}$')
+          && request.resource.data.keys().hasOnly(['subject', 'grade_level', 'chapter_id', 'chapter', 'skill', 'skill_label',
+            'model_version', 'observations', 'updated', 'exercise_type', 'exercise_status', 'taxonomy_version'])
+          && request.resource.data.get('exercise_type', '') is string && request.resource.data.get('exercise_type', '').size() <= 100
+          && request.resource.data.get('exercise_status', '') in ['', 'verified']
+          && request.resource.data.get('taxonomy_version', '') in ['', 'exercise-types-v1']
+          && request.resource.data.subject in ['Toán', 'Vật lý', 'Hóa học', 'Sinh học', 'Tiếng Anh', 'Lịch sử', 'Địa lí',
+            'Công nghệ', 'Kinh tế và pháp luật', 'Tin học']
+          && request.resource.data.grade_level in ['9', '10', '11', '12']
+          && request.resource.data.chapter_id is string && request.resource.data.chapter_id.size() <= 60
+          && request.resource.data.chapter is string && request.resource.data.chapter.size() <= 150
+          && request.resource.data.skill in ['', 'concepts', 'formula', 'calculation', 'graph', 'reasoning', 'experiment',
+            'evidence', 'procedure', 'reading', 'grammar', 'vocabulary', 'communication']
+          && request.resource.data.skill_label is string && request.resource.data.skill_label.size() <= 120
+          && request.resource.data.model_version == 'skills-difficulty-v1'
+          && request.resource.data.observations is list && request.resource.data.observations.size() <= 120
+          && request.resource.data.updated == request.time;
+      }
+
+      match /question-analyses/{key} {
+        allow get: if isUser(uid);
+        allow create, update: if isUser(uid) && key.matches('^[a-f0-9]{64}$')
+          && request.resource.data.keys().hasOnly(['version', 'policy', 'quiz', 'assignments', 'updated', 'taxonomy_version'])
+          && request.resource.data.version == 'skills-difficulty-v1'
+          && request.resource.data.quiz is string && request.resource.data.assignments is list
+          && request.resource.data.assignments.size() <= 60 && request.resource.data.updated == request.time;
+      }
+
+      match /learning-processing/{attemptId} {
+        allow get: if isUser(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['version', 'quiz', 'updated', 'answer_revision', 'taxonomy_version'])
+          && request.resource.data.get('answer_revision', 0) is int && request.resource.data.get('answer_revision', 0) >= 0
+          && request.resource.data.version == 'skills-difficulty-v1'
+          && request.resource.data.quiz == get(/databases/$(database)/documents/profiles/$(uid)/attempts/$(attemptId)).data.quiz
+          && request.resource.data.updated == request.time;
+      }
+
+      match /learning-questions/{quizId} {
+        allow get: if isUser(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['question_ids', 'updated'])
+          && request.resource.data.question_ids is list && request.resource.data.question_ids.size() <= 10000
+          && (resource == null || request.resource.data.question_ids.toSet().hasAll(resource.data.question_ids))
+          && exists(/databases/$(database)/documents/profiles/$(uid)/submitted/$(quizId))
+          && request.resource.data.updated == request.time;
+      }
+
+      match /learning-evidence/{quizId} {
+        allow get: if isUser(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['quiz', 'attempt', 'created'])
+          && request.resource.data.quiz == quizId && request.resource.data.attempt is string
+          && request.resource.data.created == request.time
+          && getAfter(/databases/$(database)/documents/profiles/$(uid)/attempts/$(request.resource.data.attempt)).data.quiz == quizId;
+      }
+
+      match /learning-meta/{key} {
+        allow get: if isUser(uid);
+        allow create: if isUser(uid) && key in ['history', 'history-v2']
+          && request.resource.data.keys().hasOnly(['completed']) && request.resource.data.completed == request.time;
+      }
+
+      match /learning-classifications/{quizId} {
+        allow get: if isUser(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['version', 'attempt', 'assignments', 'updated'])
+          && request.resource.data.version == 'gdpt-2018-v1'
+          && request.resource.data.attempt is string
+          && request.resource.data.attempt == get(/databases/$(database)/documents/profiles/$(uid)/learning-evidence/$(quizId)).data.attempt
+          && request.resource.data.assignments is list && request.resource.data.assignments.size() <= 60
+          && request.resource.data.updated == request.time;
+      }
+
+      match /attempts/{attemptId} {
+        allow read: if isUser(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['quiz', 'title', 'thpt', 'created', 'score', 'max_score', 'questions', 'mode',
+            'subject', 'topic', 'grade_level', 'analysis'])
+          && request.resource.data.get('mode', 'practice') in ['practice', 'quick']
+          && request.resource.data.get('subject', '') is string && request.resource.data.get('subject', '').size() <= 60
+          && request.resource.data.get('topic', '') is string && request.resource.data.get('topic', '').size() <= 100
+          && request.resource.data.get('grade_level', '') in ['', '9', '10', '11', '12']
+          && request.resource.data.quiz is string
+          && request.resource.data.title is string && request.resource.data.title.size() <= 150
+          && request.resource.data.thpt is bool && request.resource.data.created == request.time
+          && request.resource.data.questions is list && request.resource.data.questions.size() <= 60
+          && request.resource.data.score is number && request.resource.data.max_score is number
+          && request.resource.data.score >= 0 && request.resource.data.score <= request.resource.data.max_score
+          && exists(/databases/$(database)/documents/profiles/$(uid)/submitted/$(request.resource.data.quiz));
+
+        match /ai-feedback/{questionId} {
+          allow get: if isUser(uid);
+          allow create, update: if isUser(uid) && questionId.matches('^[1-9][0-9]{0,9}$')
+            && exists(/databases/$(database)/documents/profiles/$(uid)/attempts/$(attemptId))
+            && request.resource.data.keys().hasOnly(['rating', 'updated'])
+            && request.resource.data.rating in ['useful', 'review'] && request.resource.data.updated == request.time;
+        }
+      }
+
+      match /pet-game/{key} {
+        allow get: if isUser(uid) && key == 'current';
+        allow create, update: if isUser(uid) && key == 'current'
+          && request.resource.data.keys().hasOnly(['food', 'fed', 'updated'])
+          && request.resource.data.food is int && request.resource.data.food >= 0
+          && request.resource.data.fed is int && request.resource.data.fed >= 0
+          && request.resource.data.updated == request.time;
+      }
+      match /pet-game-rewards/{key} {
+        allow read: if isUser(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['attempt', 'question', 'created'])
+          && request.resource.data.attempt is string && request.resource.data.question is int
+          && key == request.resource.data.attempt + '_' + string(request.resource.data.question)
+          && exists(/databases/$(database)/documents/profiles/$(uid)/attempts/$(request.resource.data.attempt))
+          && request.resource.data.created == request.time;
+      }
+
+      match /quick-runs/{runId} {
+        allow read: if isUser(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['quiz', 'title', 'question_ids', 'created', 'adaptive', 'analysis', 'question_signature'])
+          && request.resource.data.quiz is string
+          && request.resource.data.title is string && request.resource.data.title.size() <= 150
+          && request.resource.data.question_ids is list
+          && request.resource.data.question_ids.size() >= (request.resource.data.keys().hasAny(['adaptive']) ? 1 : 5)
+          && request.resource.data.question_ids.size() <= 10
+          && request.resource.data.question_ids.toSet().size() == request.resource.data.question_ids.size()
+          && request.resource.data.created == request.time
+          && validQuickRunSource(uid, runId, request.resource.data)
+          && canReadQuiz(getAfter(quizDoc(request.resource.data.quiz)).data);
+        allow update: if isUser(uid) && !resource.data.keys().hasAny(['result'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result'])
+          && request.resource.data.result is map && request.resource.data.result.attempt_id is string
+          && getAfter(/databases/$(database)/documents/profiles/$(uid)/attempts/$(request.resource.data.result.attempt_id)).data.quiz == resource.data.quiz
+          && getAfter(/databases/$(database)/documents/profiles/$(uid)/attempts/$(request.resource.data.result.attempt_id)).data.mode == 'quick';
+      }
+    }
+
+    match /question-bank-config/{id} {
+      allow get: if signedIn() && id == 'current';
+    }
+
+    match /question-banks/{chapterId} {
+      allow get: if signedIn();
+      match /items/{itemId} {
+        allow read: if signedIn()
+          && get(/databases/$(database)/documents/question-bank-config/current).data.enabled == true
+          && get(/databases/$(database)/documents/question-banks/$(chapterId)).data.active == true;
+      }
+    }
+
+    match /follows/{edgeId} {
+      allow get: if signedIn() && request.auth.uid in edgeId.split('~');
+      allow list: if isUser(resource.data.follower) || isUser(resource.data.followed);
+      allow create: if isUser(request.resource.data.follower)
+        && request.resource.data.keys().hasOnly(['follower', 'followed'])
+        && request.resource.data.follower.matches('^[^~]+$')
+        && request.resource.data.followed is string && request.resource.data.followed.matches('^[^~]+$')
+        && request.resource.data.followed != request.auth.uid
+        && edgeId == request.auth.uid + '~' + request.resource.data.followed
+        && exists(profileDoc(request.auth.uid)) && exists(profileDoc(request.resource.data.followed));
+      allow delete: if isUser(resource.data.follower);
+    }
+
+    match /avatars/{username} {
+      allow get: if true;
+      allow create, update: if signedIn()
+        && username.matches('^[a-z0-9_]{3,24}$')
+        && request.auth.token.email == username + '@users.onde-hoc-tap.web.app'
+        && exists(profileDoc(request.auth.uid))
+        && request.resource.data.keys().hasOnly(['jpeg'])
+        && request.resource.data.jpeg is bytes
+        && request.resource.data.jpeg.size() > 0
+        && request.resource.data.jpeg.size() <= 49152;
+    }
+
+    match /community-moderators/{uid} {
+      allow get: if isUser(uid);
+    }
+
+    match /quizzes/{quizId} {
+      allow get: if resource == null || canReadQuiz(resource.data);
+      allow list: if canReadQuiz(resource.data);
+      allow create: if signedIn() && validQuiz(request.resource.data, quizId)
+        && request.resource.data.created == request.time;
+      allow update: if isUser(resource.data.owner) && validQuiz(request.resource.data, quizId)
+        && request.resource.data.created == resource.data.created
+        && request.resource.data.get('last_question_id', 0) >= resource.data.get('last_question_id', 0)
+        && (resource.data.get('last_question_id', 0) == 0 || request.resource.data.questions.size() <= resource.data.questions.size() ||
+            request.resource.data.get('last_question_id', 0) > resource.data.get('last_question_id', 0))
+        && (!(resource.data.published || resource.data.profile_published) ||
+            (request.resource.data.questions == resource.data.questions &&
+             request.resource.data.get('part_points', null) == resource.data.get('part_points', null)));
+      allow update: if resource.data.published == true && request.resource.data.published == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['published']) && canUnpublishCommunityQuiz();
+      allow delete: if isUser(resource.data.owner) && !existsAfter(keyDoc(quizId));
+
+      // Anonymous grading projections: authors can correct marks without reading
+      // account IDs, public-name choices, or any student's private attempt folder.
+      match /grading-submissions/{attemptId} {
+        function ownAttempt() {
+          return signedIn() && get(gradingOwner(quizId, attemptId)).data.uid == request.auth.uid;
+        }
+        function quizAuthor() {
+          return isUser(get(quizDoc(quizId)).data.owner);
+        }
+        function validGrading() {
+          let g = request.resource.data;
+          return g.keys().hasOnly(['questions', 'thpt', 'max_score', 'original_score', 'created',
+              'result', 'answer_revision', 'score_entry'])
+            && g.result is map && g.result.questions is list && g.result.questions.size() == g.questions.size()
+            && g.max_score is number && g.max_score > 0 && g.max_score <= 1000
+            && g.result.score is number && g.result.score >= 0 && g.result.score <= g.max_score
+            && g.result.max_score == g.max_score
+            && g.answer_revision is int && g.answer_revision >= 0
+            && g.answer_revision <= getAfter(quizDoc(quizId)).data.get('answer_revision', 0);
+        }
+        function matchesSubmission() {
+          let a = getAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)/attempts/$(attemptId)).data;
+          let g = request.resource.data;
+          return a.quiz == quizId && g.questions == a.questions && g.thpt == a.thpt
+            && g.created == a.created && g.original_score == a.score && g.max_score == a.max_score
+            && g.result.questions == a.questions && g.result.score == a.score && g.score_entry == null;
+        }
+        allow get: if resource == null || ownAttempt() || quizAuthor();
+        allow list: if quizAuthor() && request.query.limit <= 50;
+        allow create: if signedIn() && attemptId.matches('^[A-Za-z0-9]{20}$') && validGrading() && matchesSubmission()
+          && getAfter(gradingOwner(quizId, attemptId)).data.uid == request.auth.uid;
+        allow update: if quizAuthor() && validGrading()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result', 'answer_revision'])
+          && request.resource.data.answer_revision == getAfter(quizDoc(quizId)).data.get('answer_revision', 0)
+          && request.resource.data.answer_revision >= resource.data.answer_revision;
+        allow update: if ownAttempt()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score_entry'])
+          && request.resource.data.score_entry.matches('^[A-Za-z0-9]{20}$')
+          && getAfter(firstScoreOwner(quizId, request.resource.data.score_entry)).data.uid == request.auth.uid
+          && getAfter(firstScoreOwner(quizId, request.resource.data.score_entry)).data.attempt_id == attemptId;
+
+        match /private/owner {
+          allow get: if isUser(resource.data.uid);
+          allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid'])
+            && request.resource.data.uid == request.auth.uid && !exists(gradingDoc(quizId, attemptId))
+            && existsAfter(gradingDoc(quizId, attemptId))
+            && getAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)/attempts/$(attemptId)).data.quiz == quizId;
+        }
+      }
+
+      match /first-scores/{entryId} {
+        function matchesPracticeAttempt() {
+          let link = getAfter(firstScoreOwner(quizId, entryId)).data;
+          let attemptId = link.attempt_id;
+          let attempt = get(/databases/$(database)/documents/profiles/$(request.auth.uid)/attempts/$(attemptId)).data;
+          let entry = request.resource.data;
+          let result = existsAfter(gradingDoc(quizId, attemptId)) ? getAfter(gradingDoc(quizId, attemptId)).data.result : attempt;
+          return link.uid == request.auth.uid && attempt.quiz == quizId && attempt.get('mode', 'practice') == 'practice'
+            && entry.keys().hasOnly(['score', 'max_score', 'display_name'])
+            && entry.score == result.score && entry.max_score == 10 && entry.max_score == result.max_score
+            && validScoreName();
+        }
+        allow get: if communityQuiz(quizId);
+        allow list: if communityQuiz(quizId) && request.query.limit <= 21;
+        allow create: if signedIn() && communityQuiz(quizId) && matchesPracticeAttempt()
+          && getAfter(firstScoreChoice(request.auth.uid, quizId)).data.entry_id == entryId;
+        allow update: if signedIn() && communityQuiz(quizId)
+          && get(firstScoreOwner(quizId, entryId)).data.uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['display_name']) && validScoreName();
+        allow update: if signedIn() && communityQuiz(quizId) && matchesPracticeAttempt()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'max_score', 'display_name']);
+        allow update: if isUser(get(quizDoc(quizId)).data.owner)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'max_score'])
+          && request.resource.data.score == getAfter(gradingDoc(quizId, get(firstScoreOwner(quizId, entryId)).data.attempt_id)).data.result.score
+          && request.resource.data.max_score == 10;
+
+        match /private/owner {
+          allow create: if signedIn() && communityQuiz(quizId) && request.resource.data.keys().hasOnly(['uid', 'attempt_id'])
+            && request.resource.data.uid == request.auth.uid && request.resource.data.attempt_id.matches('^[A-Za-z0-9]{20}$')
+            && !exists(firstScoreEntry(quizId, entryId)) && existsAfter(firstScoreEntry(quizId, entryId));
+        }
+      }
+
+      match /comments/{commentId} {
+        function commentPath() {
+          return /databases/$(database)/documents/quizzes/$(quizId)/comments/$(commentId);
+        }
+        function commentVote(uid) {
+          return /databases/$(database)/documents/quizzes/$(quizId)/comments/$(commentId)/votes/$(uid);
+        }
+        allow get, list: if communityQuiz(quizId);
+        allow create: if communityQuiz(quizId) && validComment(commentId);
+        allow update: if signedIn() && communityQuiz(quizId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reaction_counts'])
+          && validReactionChange(commentPath(), commentVote(request.auth.uid));
+        allow delete: if isUser(resource.data.owner) && communityQuiz(quizId);
+
+        match /votes/{uid} {
+          allow get: if isUser(uid) && communityQuiz(quizId);
+          allow create, update: if isUser(uid) && communityQuiz(quizId) && validVote()
+            && validReactionChange(commentPath(), commentVote(uid));
+          allow delete: if isUser(uid) && communityQuiz(quizId) && validReactionChange(commentPath(), commentVote(uid));
+        }
+
+        match /replies/{replyId} {
+          function replyPath() {
+            return /databases/$(database)/documents/quizzes/$(quizId)/comments/$(commentId)/replies/$(replyId);
+          }
+          function replyVote(uid) {
+            return /databases/$(database)/documents/quizzes/$(quizId)/comments/$(commentId)/replies/$(replyId)/votes/$(uid);
+          }
+          function visibleThread() {
+            return communityQuiz(quizId) && exists(commentPath());
+          }
+          allow get, list: if visibleThread();
+          allow create: if visibleThread() && validComment(replyId);
+          allow update: if signedIn() && visibleThread()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reaction_counts'])
+            && validReactionChange(replyPath(), replyVote(request.auth.uid));
+          allow delete: if isUser(resource.data.owner) && visibleThread();
+
+          match /votes/{uid} {
+            allow get: if isUser(uid) && visibleThread();
+            allow create, update: if isUser(uid) && visibleThread() && validVote()
+              && validReactionChange(replyPath(), replyVote(uid));
+            allow delete: if isUser(uid) && visibleThread() && validReactionChange(replyPath(), replyVote(uid));
+          }
+        }
+      }
+
+      match /reactions/current {
+        function summary() {
+          return /databases/$(database)/documents/quizzes/$(quizId)/reactions/current;
+        }
+        function quizVote(uid) {
+          return /databases/$(database)/documents/quizzes/$(quizId)/reactions/current/votes/$(uid);
+        }
+        allow get: if communityQuiz(quizId);
+        allow create, update: if signedIn() && communityQuiz(quizId) && request.resource.data.keys().hasOnly(['reaction_counts'])
+          && validReactionChange(summary(), quizVote(request.auth.uid));
+
+        match /votes/{uid} {
+          allow get: if isUser(uid) && communityQuiz(quizId);
+          allow create, update: if isUser(uid) && communityQuiz(quizId) && validVote()
+            && validReactionChange(summary(), quizVote(uid));
+          allow delete: if isUser(uid) && communityQuiz(quizId) && validReactionChange(summary(), quizVote(uid));
+        }
+      }
+
+      match /keys/current {
+        allow get: if isUser(get(quizDoc(quizId)).data.owner) ||
+          (signedIn() && canReadQuiz(get(quizDoc(quizId)).data) &&
+           !resource.data.keys().hasAny(['suggestions']) &&
+           exists(/databases/$(database)/documents/profiles/$(request.auth.uid)/submitted/$(quizId)));
+        allow create, update: if isUser(getAfter(quizDoc(quizId)).data.owner)
+          && request.resource.data.keys().hasOnly(['answers', 'suggestions', 'pages', 'suggestion_checks'])
+          && request.resource.data.answers is map
+          && (!request.resource.data.keys().hasAny(['suggestions']) ||
+            (!getAfter(quizDoc(quizId)).data.published && !getAfter(quizDoc(quizId)).data.profile_published &&
+             request.resource.data.suggestions is map && request.resource.data.suggestions.size() <= 60))
+          && request.resource.data.get('suggestion_checks', {}) is map
+          && request.resource.data.get('suggestion_checks', {}).keys().hasOnly(request.resource.data.get('suggestions', {}).keys())
+          && request.resource.data.get('pages', {}) is map
+          && request.resource.data.answers.size() == getAfter(quizDoc(quizId)).data.ready;
+        allow delete: if isUser(get(quizDoc(quizId)).data.owner) && !existsAfter(quizDoc(quizId));
+      }
+
+      match /solutions/current {
+        allow get: if (signedIn() && exists(/databases/$(database)/documents/profiles/$(request.auth.uid)/submitted/$(quizId))) ||
+          isUser(get(quizDoc(quizId)).data.owner);
+        allow create, update: if isUser(getAfter(quizDoc(quizId)).data.owner)
+          && request.resource.data.keys().hasOnly(['entries'])
+          && request.resource.data.entries is map && request.resource.data.entries.size() <= 60;
+        allow delete: if isUser(get(quizDoc(quizId)).data.owner) && !existsAfter(quizDoc(quizId));
+      }
+
+      match /assets/{assetId} {
+        allow get: if (signedIn() && exists(/databases/$(database)/documents/profiles/$(request.auth.uid)/submitted/$(quizId))) ||
+          canReadQuiz(get(quizDoc(quizId)).data);
+        allow create: if isUser(getAfter(quizDoc(quizId)).data.owner)
+          && !getAfter(quizDoc(quizId)).data.published && !getAfter(quizDoc(quizId)).data.profile_published
+          && assetId.matches('^[1-9][0-9]?$') && request.resource.data.keys().hasOnly(['jpeg'])
+          && request.resource.data.jpeg is bytes && request.resource.data.jpeg.size() <= 90112;
+      }
+    }
+  }
+}

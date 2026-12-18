@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Mindclock",
+    "slug": "on-de",
+    "version": "1.0.2",
+    "orientation": "portrait",
+    "platforms": ["android", "ios"],
+    "ios": {
+      "bundleIdentifier": "vn.onde.app"
+    },
+    "android": {
+      "package": "vn.onde.app",
+      "versionCode": 3
+    },
+    "plugins": ["expo-notifications"]
+  }
+}

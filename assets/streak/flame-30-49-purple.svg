@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="label">
+  <title id="label">Ngọn lửa chuỗi học · 30–49 ngày</title>
+  <defs>
+    <linearGradient id="shell" x1="22" y1="7" x2="46" y2="59" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e3adff"/><stop offset=".51" stop-color="#a368ef"/><stop offset="1" stop-color="#7944d5"/></linearGradient>
+    <linearGradient id="core" x1="28" y1="34" x2="37" y2="57" gradientUnits="userSpaceOnUse"><stop stop-color="#efceff"/><stop offset="1" stop-color="#c39bff"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#a467ec" stop-opacity=".35"/><stop offset="1" stop-color="#a467ec" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="32" cy="40" rx="30" ry="23" fill="url(#halo)"/>
+  <path d="M34.5 5.8c3.4 8.7-2.9 13.6-.2 20.5 3.3-1.9 5.9-5.8 6.2-9.7C47.2 22.3 53 31 53 40.3 53 51.7 44.2 59 32 59S11 51.7 11 40.3c0-8.2 4.7-16.3 11.4-22.2-.9 5.6.4 10.5 3.5 13 .2-7 1.2-11 4.1-15.5 2.3-3.4 4.2-5.7 4.5-9.8Z" fill="url(#shell)" stroke="#593399" stroke-width="1.55" stroke-linejoin="round"/>
+  <path d="M17.7 37.8c1.2-4.2 3.3-7.4 4.9-9.1M31.2 21.1c-.7 2.4-.8 5-.2 7.1" fill="none" stroke="#fce7ff" stroke-opacity=".8" stroke-width="2.25" stroke-linecap="round"/>
+  <path d="M31.9 31.4c1.1 4 3.9 5.7 6.9 8.8 2.3 2.4 3.6 4.7 3.6 7.7 0 5.1-4.3 8.7-10.4 8.7-5.7 0-10.2-3.4-10.2-8.7 0-3.1 1.6-6.2 3.9-8.2.2 2 .9 3.3 2.1 4.3 0-4.7 2-8.9 4.1-12.6Z" fill="url(#core)"/>
+  <path d="M27.2 48.8c.8 1.8 2.1 2.8 4 3.1" fill="none" stroke="#fce7ff" stroke-opacity=".76" stroke-width="1.7" stroke-linecap="round"/>
+</svg>

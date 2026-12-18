@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fffaf1">
+  <title>Mindclock</title>
+  <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/favicon.ico">
+  <link rel="apple-touch-icon" href="/assets/onde-logo.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@700;800&family=Inter:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/theme.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#tao-de"><img class="brand-icon" src="/assets/onde-logo.png" width="38" height="38" alt=""><span>Mindclock</span></a>
+      <nav aria-label="Điều hướng chính">
+        <a href="#tao-de" data-nav="tao-de"><span class="nav-icon" aria-hidden="true">＋</span>Tạo đề</a>
+        <a href="#de-cua-toi" data-nav="de-cua-toi"><span class="nav-icon" aria-hidden="true">▤</span>Đề của tôi</a>
+        <a href="#cong-dong" data-nav="cong-dong"><span class="nav-icon" aria-hidden="true">◎</span>Cộng đồng</a>
+        <a href="#vuon-on-tap" data-nav="vuon-on-tap" aria-label="Vườn ôn tập"><span class="nav-icon" aria-hidden="true">✿</span><span class="desktop-nav-label">Vườn ôn tập</span><span class="mobile-nav-label">Vườn ôn</span></a>
+        <a href="#tim-ho-so" data-nav="tim-ho-so"><span class="nav-icon" aria-hidden="true">⌕</span>Tìm hồ sơ</a>
+        <a href="#trang-ca-nhan" data-nav="trang-ca-nhan"><span class="nav-icon" aria-hidden="true">♙</span><span class="desktop-nav-label">Trang cá nhân</span><span class="mobile-nav-label">Cá nhân</span></a>
+      </nav>
+      <a class="profile" href="#tai-khoan"><span class="avatar" aria-hidden="true">Ô</span><span><strong>Tài khoản</strong><small>Đăng nhập hoặc đăng ký</small></span></a>
+    </aside>
+    <section class="main-column">
+      <header class="topbar">
+        <span class="top-section" id="breadcrumb">Tạo đề</span>
+        <a class="brand mobile-brand" href="#tao-de"><img class="brand-icon" src="/assets/onde-logo.png" width="38" height="38" alt=""><span>Mindclock</span></a>
+        <div class="top-actions">
+          <a href="#thong-bao" class="top-link notification-bell" id="notification-bell" aria-label="Thông báo" title="Thông báo" hidden><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notification-badge" class="notification-badge" hidden></span></a>
+          <a href="#tim-ho-so" class="top-link mobile-profile-search" data-nav="tim-ho-so">Tìm hồ sơ</a>
+          <a href="#tai-khoan" class="top-link" id="account-link">Đăng nhập</a>
+        </div>
+      </header>
+      <main id="app" class="main" aria-busy="true"><p class="empty">Đang mở Mindclock…</p></main>
+    </section>
+  </div>
+  <dialog class="play-mode-dialog" id="play-mode-dialog" aria-labelledby="play-mode-title">
+    <div class="share-heading">
+      <h2 id="play-mode-title">Chọn chế độ làm bài</h2>
+      <form method="dialog"><button class="button quiet" type="submit">Đóng</button></form>
+    </div>
+    <div class="play-mode-options">
+      <a class="button secondary" href="#lam-bai" data-practice-mode autofocus><strong>Tự luyện</strong><span>Làm bài không giới hạn thời gian.</span></a>
+      <a class="button secondary" href="#thi-thu" data-timed-mode><strong>Thi thử</strong><span>Làm bài với đồng hồ đếm ngược.</span></a>
+    </div>
+  </dialog>
+  <dialog class="share-dialog" id="quiz-share-dialog" aria-labelledby="share-dialog-title"></dialog>
+  <dialog class="share-dialog" id="delete-quiz-dialog" aria-labelledby="delete-quiz-title" aria-describedby="delete-quiz-description">
+    <div class="share-heading"><h2 id="delete-quiz-title">Xóa đề</h2></div>
+    <p><strong id="delete-quiz-name"></strong></p>
+    <p class="caption" id="delete-quiz-description">Đề sẽ bị gỡ khỏi các danh sách và liên kết chia sẻ sẽ hết hiệu lực.</p>
+    <p class="answer-key-status" id="delete-quiz-status" role="status"></p>
+    <form class="button-row share-footer" id="delete-quiz-form">
+      <button class="button secondary" type="button" id="delete-quiz-cancel" autofocus>Hủy</button>
+      <button class="button danger" type="submit">Xóa đề</button>
+    </form>
+  </dialog>
+  <dialog class="avatar-dialog" id="avatar-dialog" aria-labelledby="avatar-dialog-title">
+    <h2 id="avatar-dialog-title">Căn chỉnh ảnh đại diện</h2>
+    <form id="avatar-form">
+      <canvas id="avatar-preview" width="320" height="320" tabindex="0" role="img" aria-label="Ảnh đại diện xem trước" aria-describedby="avatar-crop-help"></canvas>
+      <p class="caption" id="avatar-crop-help">Mở hai ngón tay để phóng to, chụm lại để thu nhỏ. Kéo ảnh để căn vị trí. Trên máy tính, dùng con lăn hoặc phím + và −.</p>
+      <p class="caption avatar-status" id="avatar-status" role="status"></p>
+      <div class="button-row avatar-actions">
+        <button class="button quiet" type="button" id="avatar-reset">Đặt lại</button>
+        <button class="button secondary" type="button" id="avatar-cancel">Hủy</button>
+        <button class="button" type="submit" id="avatar-save">Lưu ảnh</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="import-report-dialog" id="import-report-dialog" aria-labelledby="import-report-title"></dialog>
+  <dialog class="answer-key-dialog" id="answer-key-dialog" aria-labelledby="answer-key-title">
+    <div class="share-heading">
+      <h2 id="answer-key-title">Tải PDF đáp án</h2>
+      <button class="button quiet" type="button" data-answer-key-close>Đóng</button>
+    </div>
+    <form class="answer-key-upload" id="answer-key-upload">
+      <div class="image-upload" data-image-limit="1">
+        <label id="answer-key-file-label" for="answer-key-file">Chọn PDF có chữ chọn được</label>
+        <input type="file" id="answer-key-file" name="file" accept=".pdf,application/pdf" aria-describedby="answer-key-limit" required>
+        <div class="image-paste" id="answer-key-paste" hidden></div>
+      </div>
+      <p class="caption" id="answer-key-limit">Tối đa 15 MB và 60 trang.</p>
+      <button class="button" type="submit">Đọc bảng đáp án</button>
+    </form>
+    <p class="answer-key-status" id="answer-key-status" role="status"></p>
+    <form id="answer-key-confirm" hidden>
+      <div class="answer-key-review-heading"><h3>Đối chiếu đáp án</h3><label><input type="checkbox" id="answer-key-select-all"> Chọn tất cả</label></div>
+      <div id="answer-key-matches" class="answer-key-matches"></div>
+      <button class="button" type="submit" disabled>Lưu bảng đáp án</button>
+    </form>
+  </dialog>
+  <dialog class="answer-key-dialog answer-table-dialog" id="answer-table-dialog" aria-labelledby="answer-table-title" aria-describedby="answer-table-help">
+    <div class="share-heading">
+      <h2 id="answer-table-title">Bảng đáp án</h2>
+      <button class="button quiet" type="button" data-answer-table-close autofocus>Đóng</button>
+    </div>
+    <p class="caption" id="answer-table-help"></p>
+    <form id="answer-table-form">
+      <button class="button secondary" id="answer-table-use-suggestions" type="button" hidden>Dùng tất cả gợi ý</button>
+      <fieldset id="answer-table-fields" class="answer-table-fields" aria-label="Đáp án theo từng phần"></fieldset>
+      <p id="answer-table-status" class="answer-key-status" role="status"></p>
+      <div class="answer-table-footer">
+        <p class="caption" id="answer-table-count"></p>
+        <button class="button" type="submit" disabled>Lưu bảng đáp án</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="share-dialog study-chat-dialog" id="study-chat" aria-labelledby="study-chat-title">
+    <div class="share-heading">
+      <div><h2 id="study-chat-title">Gia sư AI</h2><p id="study-chat-context" class="caption"></p></div>
+      <form method="dialog"><button class="button quiet" type="submit">Đóng</button></form>
+    </div>
+    <div class="study-help-mode">
+      <label for="study-chat-question">Câu muốn hỏi</label>
+      <select id="study-chat-question" autofocus></select>
+    </div>
+    <div id="study-chat-log" class="chat-stream" role="log" aria-label="Cuộc trò chuyện với gia sư"></div>
+    <div class="button-row" data-study-feedback role="group" aria-label="Đánh giá lời giải của gia sư" hidden>
+      <button class="button quiet" type="button" data-ai-rating value="useful" aria-pressed="false">Hữu ích</button>
+      <button class="button quiet" type="button" data-ai-rating value="review" aria-pressed="false">Cần kiểm tra</button>
+    </div>
+    <p id="study-chat-status" class="caption" role="status"></p>
+    <button class="button secondary" id="study-practice-next" type="button" hidden>Luyện tiếp cùng kỹ năng</button>
+    <form id="study-chat-form" class="chat-compose" aria-labelledby="study-chat-title">
+      <label class="study-help-mode">Cách hỗ trợ
+        <select name="help_mode" aria-label="Cách hỗ trợ">
+          <option value="explain">Giải thích lời giải</option>
+          <option value="hint">Gợi ý để tự giải</option>
+        </select>
+      </label>
+      <textarea name="message" rows="2" maxlength="1000" required aria-label="Câu hỏi của bạn" placeholder="Hỏi về cách giải hoặc chỗ bạn chưa hiểu…"></textarea>
+      <button class="button" type="submit">Gửi</button>
+    </form>
+  </dialog>
+  <dialog class="share-dialog quiz-comments-dialog" id="quiz-comments" aria-labelledby="quiz-comments-title">
+    <div class="share-heading">
+      <div><h2 id="quiz-comments-title">Bình luận</h2><p id="quiz-comments-subtitle" class="caption"></p></div>
+      <form method="dialog"><button class="button quiet" type="submit" autofocus>Đóng</button></form>
+    </div>
+    <form id="quiz-comment-form" class="chat-compose">
+      <span id="quiz-comment-avatar" class="comment-form-avatar"></span>
+      <textarea name="body" rows="2" maxlength="1000" required aria-label="Nội dung bình luận" placeholder="Viết bình luận về đề…"></textarea>
+      <button class="button" type="submit">Gửi</button>
+    </form>
+    <a class="button secondary" href="#tai-khoan" data-comment-login hidden>Đăng nhập để bình luận</a>
+    <p id="quiz-comments-status" class="caption" role="status"></p>
+    <ul id="quiz-comments-list" class="quiz-comments-list" aria-label="Các bình luận"></ul>
+    <button class="button secondary" type="button" data-comments-more hidden>Xem thêm bình luận</button>
+  </dialog>
+  <div class="reaction-palette" id="reaction-palette" popover="manual" role="group" aria-label="Chọn cảm xúc"></div>
+  <dialog class="share-dialog first-scores-dialog" id="quiz-first-scores" aria-labelledby="first-scores-title">
+    <div class="share-heading">
+      <div><h2 id="first-scores-title">Điểm lần đầu</h2><p class="caption" data-first-scores-title></p></div>
+      <form method="dialog"><button class="button quiet" type="submit" autofocus>Đóng</button></form>
+    </div>
+    <form data-first-score-form hidden>
+      <fieldset class="first-score-choice">
+        <legend>Cách hiển thị điểm lần đầu của bạn</legend>
+        <label><input type="radio" name="visibility" value="anonymous" checked> Ẩn danh</label>
+        <label><input type="radio" name="visibility" value="named"> Hiện tên hiển thị</label>
+        <button class="button secondary" type="submit">Lưu lựa chọn</button>
+      </fieldset>
+      <p class="caption" data-first-score-status role="status"></p>
+    </form>
+    <p class="caption" data-first-scores-status role="status"></p>
+    <div class="first-scores-table" hidden>
+      <table class="review-table" aria-label="Kết quả lần đầu">
+        <thead><tr><th scope="col">Người làm</th><th scope="col">Điểm</th></tr></thead>
+        <tbody data-first-scores-rows></tbody>
+      </table>
+    </div>
+    <button class="button secondary" type="button" data-first-scores-more hidden>Xem thêm</button>
+  </dialog>
+  <dialog class="question-reader" id="question-reader" aria-labelledby="reader-title">
+    <div class="reader-toolbar">
+      <h2 id="reader-title">Ảnh câu hỏi</h2>
+      <div class="reader-controls" role="group" aria-label="Phóng to ảnh">
+        <button type="button" class="button secondary reader-step" data-reader-zoom="out" aria-label="Thu nhỏ">−</button>
+        <output id="reader-zoom" aria-label="Mức phóng to">100%</output>
+        <button type="button" class="button secondary reader-step" data-reader-zoom="in" aria-label="Phóng to">+</button>
+        <button type="button" class="button secondary" data-reader-zoom="fit">Vừa khung</button>
+      </div>
+      <button type="button" class="button quiet" data-reader-close autofocus>Đóng</button>
+    </div>
+    <p class="caption reader-tip" id="reader-tip">Vuốt hoặc kéo để xem các phần của ảnh. Dùng + và − để đổi mức phóng to.</p>
+    <div class="reader-viewport" id="reader-viewport" aria-describedby="reader-tip" aria-label="Ảnh câu hỏi có thể cuộn" tabindex="0">
+      <img class="reader-image" id="reader-image" alt="" draggable="false">
+    </div>
+  </dialog>
+  <template id="image-paste-template">
+    <div class="image-paste-controls">
+      <textarea rows="1" data-image-paste-target aria-label="Ô dán ảnh" placeholder="Bấm vào đây rồi dán ảnh"></textarea>
+      <button type="button" class="button secondary" data-paste-image>Dán ảnh</button>
+    </div>
+    <p class="caption">Ctrl+V hoặc ⌘+V. Trên điện thoại, chạm giữ ô rồi chọn Dán.</p>
+    <p class="caption image-paste-status" role="status"></p>
+  </template>
+  <button id="study-tutor-bubble" class="study-tutor-bubble" type="button" aria-label="Gia sư AI" aria-haspopup="dialog"
+    aria-controls="study-chat" title="Bấm để hỏi gia sư. Kéo hoặc dùng phím mũi tên để đổi vị trí." hidden>
+    <span class="study-tutor-face" aria-hidden="true">🤖</span>
+    <span aria-hidden="true">Gia sư AI</span>
+  </button>
+  <div id="notice" class="toast" role="status" hidden></div>
+</body>
+</html>

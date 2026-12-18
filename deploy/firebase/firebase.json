@@ -1,0 +1,32 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "hosting": {
+    "site": "mindclock-study",
+    "public": "public",
+    "rewrites": [
+      { "source": "/de/**", "destination": "/index.html" }
+    ],
+    "headers": [
+      {
+        "regex": "^/(|de/.*|[^/]+\\.(html|js|css|ico))$",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "**",
+        "headers": [
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+          { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com https://www.google.com https://www.recaptcha.net; worker-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://vi.wikipedia.org https://www.gstatic.com https://www.google.com https://www.recaptcha.net; frame-src https://www.google.com https://recaptcha.google.com https://www.recaptcha.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' blob: https://fonts.gstatic.com; img-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'" }
+        ]
+      }
+    ]
+  },
+  "emulators": {
+    "auth": { "host": "127.0.0.1", "port": 9106 },
+    "firestore": { "host": "127.0.0.1", "port": 8093 },
+    "hosting": { "host": "127.0.0.1", "port": 8971 },
+    "ui": { "enabled": false }
+  }
+}

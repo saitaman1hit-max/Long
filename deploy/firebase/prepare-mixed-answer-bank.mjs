@@ -1,0 +1,11 @@
+import { loadPreparation, saveJSON } from './bank-preparation-files.mjs';
+import { exportCheckedItem, exportSourceAnswerItem } from './bank-preparation.mjs';
+import { validateBankDataset } from './practice-bank.js';
+import { resolve } from 'node:path';
+const root=resolve('.data/question-sources/vnhsge/prepared');
+const context=await loadPreparation(root);
+const items=context.items.map(({row,state})=>exportCheckedItem(row,state)||exportSourceAnswerItem(row,state)).filter(Boolean);
+if (!items.length) throw Error('Không có câu phù hợp.');
+validateBankDataset({version:'mindclock-bank-v1',items});
+await saveJSON(resolve(root,'xuat-tam-dap-an-nguon.json'),{version:'mindclock-bank-v1',items});
+console.log(JSON.stringify({total:items.length,verified:items.filter(item=>item.answer_status!=='source_unverified').length,source_unverified:items.filter(item=>item.answer_status==='source_unverified').length}));
